@@ -1,0 +1,79 @@
+{
+  "schema": "openxg2.texture-upscale-profiles.v1",
+  "version": 1,
+  "global": {
+    "outputFormat": "PNG RGBA8",
+    "colorSpace": "sRGB",
+    "preserveAlpha": true,
+    "maximumDimension": 2048,
+    "installAutomatically": false,
+    "sourceRule": "Upscale from the lossless unique PNG, never from a screenshot or JPEG."
+  },
+  "profiles": [
+    {
+      "id": "track-environment",
+      "label": "Track / Environment",
+      "shortLabel": "Track",
+      "disposition": "ready",
+      "modelClass": "General texture/detail model",
+      "scale": "4x",
+      "denoise": "Low, 0-10%",
+      "deblur": "Off",
+      "sharpen": "Off during upscale",
+      "alpha": "Preserve unchanged",
+      "review": "Inspect tile seams, mirrored edges, signs, and animated pages at 100%."
+    },
+    {
+      "id": "vehicle-character",
+      "label": "Bike / Character",
+      "shortLabel": "Bike",
+      "disposition": "ready",
+      "modelClass": "General detail model",
+      "scale": "4x",
+      "denoise": "Very low, 0-5%",
+      "deblur": "Very low, 0-5%",
+      "sharpen": "Off during upscale",
+      "alpha": "Preserve unchanged",
+      "review": "Inspect decals, panel lines, transparent edges, and mirrored UV details at 100%."
+    },
+    {
+      "id": "ui-font",
+      "label": "Font / UI Edge",
+      "shortLabel": "UI / Font",
+      "disposition": "ready",
+      "modelClass": "Line-art or pixel-edge model",
+      "scale": "4x",
+      "denoise": "Off",
+      "deblur": "Off",
+      "sharpen": "Off",
+      "alpha": "Preserve exact transparency",
+      "review": "Check glyph weight, one-pixel gaps, hard corners, and alpha halos at 100%."
+    },
+    {
+      "id": "source-review",
+      "label": "Source Image Review",
+      "shortLabel": "Review Source",
+      "disposition": "review",
+      "modelClass": "Choose after identifying the in-game role",
+      "scale": "Do not batch yet",
+      "denoise": "Unset",
+      "deblur": "Unset",
+      "sharpen": "Unset",
+      "alpha": "Preserve unchanged",
+      "review": "Identify whether the image is UI, an effect, a mask, or environment art before assigning a profile."
+    },
+    {
+      "id": "candidate-hold",
+      "label": "Candidate - Hold",
+      "shortLabel": "Review First",
+      "disposition": "hold",
+      "modelClass": "None",
+      "scale": "Do not upscale",
+      "denoise": "Unset",
+      "deblur": "Unset",
+      "sharpen": "Unset",
+      "alpha": "Do not reinterpret",
+      "review": "This image came from a heuristic decode. Verify its dimensions, palette, and in-game use first."
+    }
+  ]
+}

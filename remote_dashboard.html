@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenXG2 Remote Upscale Server</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #0b0d10;
+      color: #e8edf2;
+      letter-spacing: 0;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: #0b0d10; }
+    button, input, select { font: inherit; }
+    button {
+      min-height: 34px;
+      border: 1px solid #43505b;
+      border-radius: 4px;
+      padding: 6px 12px;
+      color: #eef5f8;
+      background: #20272d;
+      cursor: pointer;
+    }
+    button:hover { background: #2a343c; border-color: #657681; }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { color: #061113; background: #50d8dd; border-color: #50d8dd; font-weight: 700; }
+    button.danger { background: #452329; border-color: #82414b; }
+    input, select {
+      width: 100%;
+      min-height: 34px;
+      border: 1px solid #3a464f;
+      border-radius: 4px;
+      color: #edf3f6;
+      background: #11161a;
+      padding: 6px 8px;
+    }
+    input[type="checkbox"] { width: 16px; min-height: 16px; accent-color: #50d8dd; }
+    input[type="range"] { padding: 0; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+      min-height: 64px;
+      padding: 10px 20px;
+      border-bottom: 1px solid #283139;
+      background: #101419;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 650; }
+    h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    .subtitle { margin-top: 3px; color: #8f9ca5; font-size: 12px; }
+    .server-state { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+    .state-dot { width: 10px; height: 10px; border-radius: 50%; background: #75808a; }
+    .state-dot.online { background: #51d88a; box-shadow: 0 0 0 3px #193b2a; }
+    .state-dot.busy { background: #f0b84e; box-shadow: 0 0 0 3px #44351b; }
+    .state-dot.error { background: #ef6b75; box-shadow: 0 0 0 3px #432126; }
+    nav {
+      display: flex;
+      gap: 2px;
+      overflow-x: auto;
+      padding: 0 20px;
+      border-bottom: 1px solid #283139;
+      background: #101419;
+    }
+    nav button { border: 0; border-radius: 0; background: transparent; color: #aab4bc; }
+    nav button.active { color: #f2f7fa; border-bottom: 2px solid #50d8dd; }
+    main { padding: 18px 20px 30px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .band { border: 1px solid #2b353d; border-radius: 6px; background: #12171b; margin-bottom: 14px; }
+    .band-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #283139; }
+    .band-body { padding: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+    .span-3 { grid-column: span 3; }
+    .span-4 { grid-column: span 4; }
+    .span-6 { grid-column: span 6; }
+    .span-8 { grid-column: span 8; }
+    .span-12 { grid-column: span 12; }
+    label { display: block; color: #aeb9c1; font-size: 12px; }
+    label > input, label > select { margin-top: 5px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .metric { padding: 12px; border-left: 3px solid #4d5a64; background: #171d22; }
+    .metric strong { display: block; font-size: 22px; font-weight: 600; }
+    .metric span { color: #94a1aa; font-size: 12px; }
+    progress { width: 100%; height: 16px; accent-color: #50d8dd; }
+    .muted { color: #8d9aa4; }
+    .error-text { color: #ff858e; }
+    .ok-text { color: #68dc99; }
+    .toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) 180px auto; gap: 8px; margin-bottom: 10px; }
+    .table-wrap { max-height: 56vh; overflow: auto; border: 1px solid #2b353d; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+    th { position: sticky; top: 0; z-index: 1; text-align: left; background: #1a2127; color: #b9c4cb; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid #252e35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    tbody tr:hover { background: #192127; }
+    tbody tr.selected-row { background: #132a2d; }
+    .check-col { width: 38px; text-align: center; }
+    .size-col { width: 90px; }
+    .profile-col { width: 150px; }
+    .status-col { width: 90px; }
+    .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; }
+    .profile { border: 1px solid #303a42; border-radius: 6px; background: #151b20; }
+    .profile header { position: static; min-height: 46px; padding: 8px 10px; background: #1a2127; }
+    .profile-fields { padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .profile-fields .wide { grid-column: 1 / -1; }
+    pre { margin: 0; min-height: 280px; max-height: 58vh; overflow: auto; padding: 12px; color: #b9e9c8; background: #080b0d; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; }
+    .preview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    figure { margin: 0; min-height: 260px; border: 1px solid #2d373f; background: #080b0d; display: grid; grid-template-rows: auto 1fr; }
+    figcaption { padding: 8px 10px; color: #aeb9c1; border-bottom: 1px solid #293239; }
+    figure img { display: block; max-width: 100%; max-height: 55vh; margin: auto; image-rendering: auto; }
+    .connect { max-width: 540px; margin: 10vh auto; }
+    #app { display: none; }
+    #toast { position: fixed; right: 18px; bottom: 18px; max-width: 430px; padding: 10px 12px; border: 1px solid #42505a; border-radius: 5px; background: #20282e; display: none; z-index: 20; }
+    @media (max-width: 850px) {
+      header { grid-template-columns: 1fr; }
+      main { padding: 12px; }
+      nav { padding: 0 12px; }
+      .span-3, .span-4, .span-6, .span-8 { grid-column: span 12; }
+      .toolbar { grid-template-columns: 1fr; }
+      .preview-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section id="connect" class="connect band">
+    <div class="band-title"><h2>Connect to OpenXG2 Upscale Server</h2></div>
+    <div class="band-body">
+      <label>Access token<input id="tokenInput" type="password" autocomplete="off"></label>
+      <div class="actions" style="margin-top:12px"><button class="primary" id="connectButton">Connect</button></div>
+      <p id="connectError" class="error-text"></p>
+    </div>
+  </section>
+
+  <div id="app">
+    <header>
+      <div><h1>OpenXG2 Remote Upscale Server</h1><div id="serverSubtitle" class="subtitle">Connecting</div></div>
+      <div class="server-state"><span id="stateDot" class="state-dot"></span><span id="stateText">Offline</span></div>
+    </header>
+    <nav>
+      <button class="active" data-tab="dashboard">Dashboard</button>
+      <button data-tab="queue">Queue</button>
+      <button data-tab="profiles">Profiles</button>
+      <button data-tab="preview">Preview</button>
+      <button data-tab="logs">Logs</button>
+      <button data-tab="setup">Server Setup</button>
+    </nav>
+
+    <main>
+      <section id="dashboard" class="tab active">
+        <div class="grid">
+          <div class="metric span-3"><strong id="queueMetric">0</strong><span>resolved textures</span></div>
+          <div class="metric span-3"><strong id="selectedMetric">0</strong><span>selected for next run</span></div>
+          <div class="metric span-3"><strong id="generatedMetric">0</strong><span>generated in latest run</span></div>
+          <div class="metric span-3"><strong id="errorMetric">0</strong><span>errors in latest run</span></div>
+          <div class="band span-12">
+            <div class="band-title"><h2>Remote Run</h2><span id="runDirectory" class="muted"></span></div>
+            <div class="band-body">
+              <progress id="runProgress" max="100" value="0"></progress>
+              <p id="runSummary" class="muted">No remote run has started.</p>
+              <div class="actions">
+                <button class="primary" id="startButton">Start Selected</button>
+                <button id="resumeButton">Resume Latest</button>
+                <button class="danger" id="stopButton">Stop Worker</button>
+                <button id="refreshButton">Refresh</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="queue" class="tab">
+        <div class="band">
+          <div class="band-title"><h2>Texture Queue</h2><span id="queueSummary" class="muted"></span></div>
+          <div class="band-body">
+            <div class="toolbar">
+              <input id="jobSearch" type="search" placeholder="Search textures">
+              <select id="categoryFilter"><option value="">All categories</option></select>
+              <div class="actions"><button id="selectVisible">Select Visible</button><button id="clearVisible">Clear Visible</button></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th class="check-col"></th><th>Name</th><th class="size-col">Size</th><th>Category</th><th class="profile-col">Profile</th><th class="status-col">Status</th></tr></thead>
+                <tbody id="jobRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="profiles" class="tab">
+        <div class="band">
+          <div class="band-title"><h2>GPU And Models</h2><button class="primary" id="saveProfiles">Save Profiles</button></div>
+          <div class="band-body grid">
+            <label class="span-3">GPU ID<input id="gpuId" type="number" min="0"></label>
+            <label class="span-3">NCNN threads<input id="threads" value="1:2:2"></label>
+            <label class="span-3">PyTorch device<input id="torchDevice" value="cuda"></label>
+            <label class="span-3">Precision<select id="precision"><option>fp32</option><option>bf16</option></select></label>
+          </div>
+        </div>
+        <div id="profileGrid" class="profile-grid"></div>
+      </section>
+
+      <section id="preview" class="tab">
+        <div class="band">
+          <div class="band-title"><h2>Remote Preview</h2><span id="previewState" class="muted">Select a texture in Queue.</span></div>
+          <div class="band-body">
+            <div class="actions" style="margin-bottom:12px"><button class="primary" id="previewButton">Generate Preview For Selected Row</button></div>
+            <div class="preview-grid">
+              <figure><figcaption>Source</figcaption><img id="sourceImage" alt="Source texture"></figure>
+              <figure><figcaption>Remote Result</figcaption><img id="resultImage" alt="Upscaled texture"></figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="logs" class="tab">
+        <div class="band"><div class="band-title"><h2>Server And Worker Log</h2><button id="refreshLog">Refresh Log</button></div><pre id="logOutput"></pre></div>
+      </section>
+
+      <section id="setup" class="tab">
+        <div class="band">
+          <div class="band-title"><h2>Server Paths</h2><button class="primary" id="saveConfig">Save Paths</button></div>
+          <div class="band-body grid">
+            <label class="span-12">Source extraction directory<input id="extractRoot" placeholder="D:\OpenXG2\source-textures"></label>
+            <label class="span-12">Server worklist path<input id="worklistPath" placeholder="D:\OpenXG2\openxg2-texture-worklist.json"></label>
+            <label class="span-12">Completed runs directory<input id="outputRoot" placeholder="D:\OpenXG2\completed-runs"></label>
+            <label class="span-12">PyTorch model directory<input id="modelRoot" placeholder="D:\OpenXG2\models"></label>
+          </div>
+        </div>
+        <div class="band">
+          <div class="band-title"><h2>Transfer Files From This PC</h2></div>
+          <div class="band-body grid">
+            <label class="span-6">Upload a browser worklist<input id="worklistUpload" type="file" accept="application/json,.json"></label>
+            <div class="span-6 actions" style="align-self:end"><button id="uploadWorklist">Upload Worklist</button></div>
+            <label class="span-6">Upload a local model<input id="modelUpload" type="file" accept=".pth,.pt,.ckpt,.safetensors"></label>
+            <div class="span-6 actions" style="align-self:end"><button id="uploadModel">Upload Model</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="toast"></div>
+
+  <script>
+    const profileNames = {
+      "track-environment": "Track / Environment",
+      "vehicle-character": "Vehicle / Character",
+      "ui-font": "UI / Font",
+      "source-review": "Source Review",
+      "candidate-hold": "Candidate Hold"
+    };
+    let token = new URLSearchParams(location.search).get("token") || localStorage.getItem("openxg2RemoteToken") || "";
+    let statusData = null;
+    let settingsData = null;
+    let jobs = [];
+    let selected = new Set();
+    let focusedJob = "";
+    let refreshTimer = null;
+
+    function toast(message, error = false) {
+      const node = document.getElementById("toast");
+      node.textContent = message;
+      node.style.borderColor = error ? "#82414b" : "#42505a";
+      node.style.display = "block";
+      clearTimeout(node.timer);
+      node.timer = setTimeout(() => node.style.display = "none", 4500);
+    }
+
+    async function api(path, options = {}) {
+      options.headers = Object.assign({}, options.headers || {}, {Authorization: `Bearer ${token}`});
+      const response = await fetch(path, options);
+      const type = response.headers.get("content-type") || "";
+      const value = type.includes("application/json") ? await response.json() : await response.text();
+      if (!response.ok) throw new Error(value.error || value || `HTTP ${response.status}`);
+      return value;
+    }
+
+    async function connect() {
+      token = document.getElementById("tokenInput").value.trim() || token;
+      try {
+        statusData = await api("/api/status");
+        localStorage.setItem("openxg2RemoteToken", token);
+        document.getElementById("connect").style.display = "none";
+        document.getElementById("app").style.display = "block";
+        document.getElementById("connectError").textContent = "";
+        await loadEverything();
+        if (!refreshTimer) refreshTimer = setInterval(refreshStatus, 2000);
+      } catch (error) {
+        document.getElementById("connectError").textContent = error.message;
+      }
+    }
+
+    async function loadEverything() {
+      await refreshStatus();
+      if (statusData.configured) await loadJobs();
+      await loadSettings();
+      await refreshLog();
+    }
+
+    async function refreshStatus() {
+      try {
+        statusData = await api("/api/status");
+        renderStatus();
+      } catch (error) {
+        const dot = document.getElementById("stateDot");
+        dot.className = "state-dot error";
+        document.getElementById("stateText").textContent = "Disconnected";
+      }
+    }
+
+    function renderStatus() {
+      const worker = statusData.worker.running;
+      const dot = document.getElementById("stateDot");
+      dot.className = `state-dot ${worker ? "busy" : (statusData.configured ? "online" : "error")}`;
+      document.getElementById("stateText").textContent = worker ? `Working (PID ${statusData.worker.pid})` : (statusData.configured ? "Ready" : "Needs setup");
+      document.getElementById("serverSubtitle").textContent = `${statusData.server.name} / ${statusData.server.lanAddress}:${statusData.config.port}`;
+      document.getElementById("queueMetric").textContent = statusData.queueCount;
+      document.getElementById("selectedMetric").textContent = selected.size;
+      const summary = statusData.run.summary || {};
+      const generated = Number(summary.generated || 0);
+      const requested = Number(summary.requested || 0);
+      const errors = Number(summary.errors || 0);
+      document.getElementById("generatedMetric").textContent = generated;
+      document.getElementById("errorMetric").textContent = errors;
+      document.getElementById("runProgress").value = requested ? Math.min(100, (generated + errors) * 100 / requested) : 0;
+      document.getElementById("runSummary").textContent = statusData.configurationError || `${statusData.run.status || "idle"}: ${generated}/${requested || 0} generated, ${errors} errors`;
+      document.getElementById("runSummary").className = statusData.configurationError ? "error-text" : "muted";
+      document.getElementById("runDirectory").textContent = statusData.run.directory || "";
+      document.getElementById("startButton").disabled = worker || !statusData.configured;
+      document.getElementById("stopButton").disabled = !worker;
+      document.getElementById("extractRoot").value = statusData.config.extractRoot || "";
+      document.getElementById("worklistPath").value = statusData.config.worklist || "";
+      document.getElementById("outputRoot").value = statusData.config.outputRoot || "";
+      document.getElementById("modelRoot").value = statusData.config.modelRoot || "";
+      const preview = statusData.preview || {};
+      document.getElementById("previewState").textContent = preview.error || preview.state || "idle";
+      if (preview.state === "ready" && preview.jobId) showPreviewImages(preview.jobId, true);
+    }
+
+    async function loadJobs() {
+      const payload = await api("/api/jobs");
+      jobs = payload.jobs;
+      selected = new Set(jobs.filter(job => job.status === "queued").map(job => job.id));
+      const categories = [...new Set(jobs.map(job => job.category))].sort();
+      const select = document.getElementById("categoryFilter");
+      select.innerHTML = '<option value="">All categories</option>' + categories.map(value => `<option>${escapeHtml(value)}</option>`).join("");
+      renderJobs();
+      renderStatus();
+    }
+
+    function filteredJobs() {
+      const search = document.getElementById("jobSearch").value.trim().toLowerCase();
+      const category = document.getElementById("categoryFilter").value;
+      return jobs.filter(job => (!category || job.category === category) && (!search || `${job.name} ${job.category} ${job.profile}`.toLowerCase().includes(search)));
+    }
+
+    function renderJobs() {
+      const visible = filteredJobs();
+      document.getElementById("queueSummary").textContent = `${visible.length} visible / ${selected.size} selected`;
+      document.getElementById("selectedMetric").textContent = selected.size;
+      document.getElementById("jobRows").innerHTML = visible.map(job => `
+        <tr data-id="${job.id}" class="${job.id === focusedJob ? "selected-row" : ""}">
+          <td class="check-col"><input type="checkbox" data-check="${job.id}" ${selected.has(job.id) ? "checked" : ""}></td>
+          <td title="${escapeHtml(job.name)}">${escapeHtml(job.name)}</td>
+          <td>${job.width} x ${job.height}</td>
+          <td>${escapeHtml(job.category)}</td>
+          <td>${escapeHtml(profileNames[job.profile] || job.profile)}</td>
+          <td>${escapeHtml(job.status)}</td>
+        </tr>`).join("");
+      document.querySelectorAll("#jobRows tr").forEach(row => row.addEventListener("click", event => {
+        focusedJob = row.dataset.id;
+        if (event.target.matches('input[type="checkbox"]')) {
+          event.target.checked ? selected.add(focusedJob) : selected.delete(focusedJob);
+        }
+        renderJobs();
+        showPreviewImages(focusedJob, false);
+      }));
+    }
+
+    async function loadSettings() {
+      settingsData = await api("/api/settings");
+      document.getElementById("gpuId").value = settingsData.backend.gpuId;
+      document.getElementById("threads").value = settingsData.backend.threads;
+      document.getElementById("torchDevice").value = settingsData.backend.pytorchDevice;
+      document.getElementById("precision").value = settingsData.backend.pytorchPrecision;
+      renderProfiles();
+    }
+
+    function modelOptions(backend, current) {
+      const values = (statusData.models && statusData.models[backend]) || [];
+      if (current && !values.includes(current)) values.unshift(current);
+      return values.map(value => `<option ${value === current ? "selected" : ""}>${escapeHtml(value)}</option>`).join("");
+    }
+
+    function renderProfiles() {
+      document.getElementById("profileGrid").innerHTML = Object.entries(settingsData.profiles).map(([id, profile]) => `
+        <section class="profile" data-profile="${id}">
+          <header><h2>${escapeHtml(profileNames[id] || id)}</h2><label><input data-field="enabled" type="checkbox" ${profile.enabled ? "checked" : ""}> Enabled</label></header>
+          <div class="profile-fields">
+            <label>Backend<select data-field="backend"><option ${profile.backend === "ncnn" ? "selected" : ""}>ncnn</option><option ${profile.backend === "pytorch" ? "selected" : ""}>pytorch</option></select></label>
+            <label>Scale<select data-field="scale"><option ${profile.scale === 2 ? "selected" : ""}>2</option><option ${profile.scale === 3 ? "selected" : ""}>3</option><option ${profile.scale === 4 ? "selected" : ""}>4</option></select></label>
+            <label class="wide">Model<select data-field="model">${modelOptions(profile.backend, profile.model)}</select></label>
+            <label>Tile size<input data-field="tileSize" type="number" min="0" value="${profile.tileSize}"></label>
+            <label>Max dimension<input data-field="maximumDimension" type="number" min="64" max="8192" value="${profile.maximumDimension}"></label>
+            <label>AI strength<input data-field="aiStrength" type="number" min="0" max="100" value="${profile.aiStrength}"></label>
+            <label>Sharpen %<input data-field="sharpenPercent" type="number" min="0" max="300" value="${profile.sharpenPercent}"></label>
+          </div>
+        </section>`).join("");
+      document.querySelectorAll('[data-field="backend"]').forEach(node => node.addEventListener("change", () => {
+        const panel = node.closest(".profile");
+        const id = panel.dataset.profile;
+        const model = panel.querySelector('[data-field="model"]');
+        model.innerHTML = modelOptions(node.value, settingsData.profiles[id].model);
+      }));
+    }
+
+    function collectProfiles() {
+      const profiles = {};
+      document.querySelectorAll(".profile[data-profile]").forEach(panel => {
+        const id = panel.dataset.profile;
+        const values = {};
+        panel.querySelectorAll("[data-field]").forEach(input => {
+          let value = input.type === "checkbox" ? input.checked : input.value;
+          if (["scale", "tileSize", "maximumDimension", "aiStrength", "sharpenPercent"].includes(input.dataset.field)) value = Number(value);
+          values[input.dataset.field] = value;
+        });
+        profiles[id] = values;
+      });
+      return {
+        backend: {
+          gpuId: Number(document.getElementById("gpuId").value),
+          threads: document.getElementById("threads").value,
+          pytorchDevice: document.getElementById("torchDevice").value,
+          pytorchPrecision: document.getElementById("precision").value
+        },
+        profiles
+      };
+    }
+
+    async function saveProfiles() {
+      settingsData = await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(collectProfiles())});
+      toast("Remote profile settings saved");
+      await refreshStatus();
+      renderProfiles();
+    }
+
+    async function saveConfig() {
+      const payload = {
+        extractRoot: document.getElementById("extractRoot").value,
+        worklist: document.getElementById("worklistPath").value,
+        outputRoot: document.getElementById("outputRoot").value,
+        modelRoot: document.getElementById("modelRoot").value
+      };
+      await api("/api/config", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+      toast("Server paths saved");
+      await loadEverything();
+    }
+
+    async function uploadFile(inputId, endpoint, model = false) {
+      const file = document.getElementById(inputId).files[0];
+      if (!file) throw new Error("Select a file first");
+      const headers = model ? {"X-Filename": file.name} : {"Content-Type": "application/json"};
+      toast(`Uploading ${file.name}`);
+      const result = await api(endpoint, {method: "POST", headers, body: file});
+      toast(model ? `Model uploaded: ${result.name}` : `Worklist uploaded: ${result.jobs} textures`);
+      await loadEverything();
+    }
+
+    async function startRun() {
+      const result = await api("/api/start", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({includedIds: [...selected]})});
+      toast(`Started ${result.textures} textures on the server`);
+      await refreshStatus();
+    }
+
+    async function previewFocused() {
+      if (!focusedJob) throw new Error("Select a texture row first");
+      await api("/api/preview", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: focusedJob})});
+      showTab("preview");
+      showPreviewImages(focusedJob, false);
+      toast("Remote preview started");
+    }
+
+    function imageUrl(kind, id) {
+      return `/api/image?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}&t=${Date.now()}`;
+    }
+
+    function showPreviewImages(id, ready) {
+      document.getElementById("sourceImage").src = imageUrl("source", id);
+      if (ready) document.getElementById("resultImage").src = imageUrl("preview", id);
+    }
+
+    async function refreshLog() {
+      try { document.getElementById("logOutput").textContent = await api("/api/log?tail=500"); } catch (error) { document.getElementById("logOutput").textContent = error.message; }
+    }
+
+    function showTab(id) {
+      document.querySelectorAll(".tab").forEach(tab => tab.classList.toggle("active", tab.id === id));
+      document.querySelectorAll("nav button").forEach(button => button.classList.toggle("active", button.dataset.tab === id));
+      if (id === "logs") refreshLog();
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+    }
+
+    function guarded(action) {
+      return async () => { try { await action(); } catch (error) { toast(error.message, true); } };
+    }
+
+    document.getElementById("tokenInput").value = token;
+    document.getElementById("connectButton").addEventListener("click", connect);
+    document.getElementById("tokenInput").addEventListener("keydown", event => { if (event.key === "Enter") connect(); });
+    document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => showTab(button.dataset.tab)));
+    document.getElementById("jobSearch").addEventListener("input", renderJobs);
+    document.getElementById("categoryFilter").addEventListener("change", renderJobs);
+    document.getElementById("selectVisible").addEventListener("click", () => { filteredJobs().forEach(job => selected.add(job.id)); renderJobs(); });
+    document.getElementById("clearVisible").addEventListener("click", () => { filteredJobs().forEach(job => selected.delete(job.id)); renderJobs(); });
+    document.getElementById("saveProfiles").addEventListener("click", guarded(saveProfiles));
+    document.getElementById("saveConfig").addEventListener("click", guarded(saveConfig));
+    document.getElementById("uploadWorklist").addEventListener("click", guarded(() => uploadFile("worklistUpload", "/api/worklist")));
+    document.getElementById("uploadModel").addEventListener("click", guarded(() => uploadFile("modelUpload", "/api/model", true)));
+    document.getElementById("startButton").addEventListener("click", guarded(startRun));
+    document.getElementById("resumeButton").addEventListener("click", guarded(async () => { await api("/api/resume", {method: "POST"}); toast("Latest run resumed"); }));
+    document.getElementById("stopButton").addEventListener("click", guarded(async () => { const result = await api("/api/stop", {method: "POST"}); toast(result.message || "Worker stopped"); }));
+    document.getElementById("refreshButton").addEventListener("click", guarded(loadEverything));
+    document.getElementById("previewButton").addEventListener("click", guarded(previewFocused));
+    document.getElementById("refreshLog").addEventListener("click", refreshLog);
+    if (token) connect();
+  </script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+# Build output
+launcher/bin/
+engine/*.dll
+engine/*.exe
+installer/build/
+installer/launcher-build/
+installer/remote-build/
+installer/*-install-test/
+installer/output/
+
+# Local toolchains and environments
+.tools/
+tools/mingw32/
+tools/ghidra/
+tools/jdk/
+tools/pydeps/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Runtime and extracted game data
+data/
+unpack/
+re/
+captures/
+texture_pack/
+approved_texture_packs/
+*.cap
+*.geomcap
+*.bin
+*.obj
+*.xgt
+*.faces
+
+# Logs, traces, and local reports
+*.log
+*.err
+*.out
+*.trace
+*.csv
+*-self-test.txt
+openxg2_setup.ini
+openxg2_*_manifest.json
+
+# IDE and OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Installers in dist are intentional release artifacts.
+!dist/*.exe
+
