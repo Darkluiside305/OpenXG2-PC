@@ -26,7 +26,8 @@ static float g_target_frame_step_divisor = 15.0f;
 static volatile LONG g_high_frame_rate_enabled;
 static volatile LONG g_high_rate_pulse_phase;
 static volatile LONG g_race_sync_phase;
-static volatile LONG g_smooth_effects_enabled = 1;
+static volatile LONG g_race_worker_phase;
+static volatile LONG g_smooth_effects_enabled;
 static int g_race_sync_message = 22;
 static BOOL g_pipeline_trace_enabled;
 static BOOL g_d3d9_transform_trace_enabled;
@@ -566,14 +567,124 @@ static BOOL install_pipeline_trace_hook(void)
     memcpy(thunk + 1, &displacement, sizeof(displacement));
     FlushInstructionCache(GetCurrentProcess(), thunk, sizeof(expected_thunk));
     VirtualProtect(thunk, sizeof(expected_thunk), old_protection, &ignored);
-    write_log("race synchronization queue hook installed; 60 Hz effect cadence active (F10 toggles)");
+    write_log("race synchronization queue hook installed; F10 toggles effect message cadence");
+    return TRUE;
+}
+
+static int __cdecl should_process_race_worker_update(void)
+{
+    const LONG phase =
+        (InterlockedIncrement(&g_race_worker_phase) - 1) % 6;
+
+    if (phase != 5) {
+        return 1;
+    }
+
+    // Message 22 marks a full update before both message types converge on
+    // the common worker body. Do not let that flag leak into the next pulse
+    // when this excess update is discarded.
+    if (g_game_module) {
+        InterlockedExchange(
+            (volatile LONG *)(g_game_module + 0xA36F7C),
+            0);
+    }
+    return 0;
+}
+
+static void write_relative_displacement(
+    BYTE *instruction,
+    BYTE *target,
+    size_t instruction_size)
+{
+    const int32_t displacement =
+        (int32_t)(target - (instruction + instruction_size));
+    memcpy(instruction + instruction_size - sizeof(displacement),
+        &displacement,
+        sizeof(displacement));
+}
+
+static BOOL install_race_worker_pacer(void)
+{
+    static const BYTE expected_code[10] = {
+        0xC7, 0x05, 0x60, 0x25, 0x70,
+        0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    BYTE *gate;
+    BYTE *trampoline;
+    BYTE *skip_label;
+    DWORD old_protection;
+    DWORD ignored;
+
+    if (!g_game_module) {
+        return FALSE;
+    }
+
+    gate = g_game_module + 0x6EF1C;
+    if (memcmp(gate, expected_code, sizeof(expected_code)) != 0) {
+        return FALSE;
+    }
+
+    trampoline = (BYTE *)VirtualAlloc(
+        NULL,
+        64,
+        MEM_COMMIT | MEM_RESERVE,
+        PAGE_EXECUTE_READWRITE);
+    if (!trampoline) {
+        return FALSE;
+    }
+
+    // call should_process_race_worker_update
+    trampoline[0] = 0xE8;
+    write_relative_displacement(
+        trampoline,
+        (BYTE *)should_process_race_worker_update,
+        5);
+    // test eax,eax; jz skip
+    trampoline[5] = 0x85;
+    trampoline[6] = 0xC0;
+    trampoline[7] = 0x0F;
+    trampoline[8] = 0x84;
+    skip_label = trampoline + 28;
+    write_relative_displacement(trampoline + 7, skip_label, 6);
+    // Reproduce the displaced write, then continue the original worker body.
+    memcpy(trampoline + 13, expected_code, sizeof(expected_code));
+    trampoline[23] = 0xE9;
+    write_relative_displacement(
+        trampoline + 23,
+        g_game_module + 0x6EF26,
+        5);
+    // Skipped updates still follow the retail acknowledgement/loop path.
+    trampoline[28] = 0xE9;
+    write_relative_displacement(
+        trampoline + 28,
+        g_game_module + 0x706AE,
+        5);
+    FlushInstructionCache(GetCurrentProcess(), trampoline, 33);
+
+    if (!VirtualProtect(
+        gate,
+        sizeof(expected_code),
+        PAGE_EXECUTE_READWRITE,
+        &old_protection)) {
+        VirtualFree(trampoline, 0, MEM_RELEASE);
+        return FALSE;
+    }
+    gate[0] = 0xE9;
+    write_relative_displacement(gate, trampoline, 5);
+    memset(gate + 5, 0x90, sizeof(expected_code) - 5);
+    FlushInstructionCache(GetCurrentProcess(), gate, sizeof(expected_code));
+    VirtualProtect(gate, sizeof(expected_code), old_protection, &ignored);
+    InterlockedExchange(&g_race_worker_phase, 0);
+    write_log("verified 72-to-60 Hz race worker pacing trampoline installed");
     return TRUE;
 }
 
 static DWORD WINAPI write_pipeline_trace(LPVOID unused)
 {
     LONG previous_heartbeat = 0;
+    LONG previous_game_tick = 0;
     volatile LONG *heartbeat;
+    volatile LONG *game_tick;
 
     (void)unused;
     if (!g_game_module) {
@@ -581,15 +692,21 @@ static DWORD WINAPI write_pipeline_trace(LPVOID unused)
     }
 
     heartbeat = (volatile LONG *)(g_game_module + 0x2FDB7C);
+    game_tick = (volatile LONG *)(g_game_module + 0x24FFEC);
     previous_heartbeat = *heartbeat;
+    previous_game_tick = *game_tick;
     for (;;) {
-        char message[384];
+        char message[448];
         LONG current_heartbeat;
         LONG heartbeat_delta;
+        LONG current_game_tick;
+        LONG game_tick_delta;
         LONG master_7;
         LONG master_9;
         LONG master_10;
         LONG master_12;
+        LONG master_20;
+        LONG master_22;
         LONG race_update;
         LONG race_sync;
         LONG race_draw;
@@ -600,6 +717,9 @@ static DWORD WINAPI write_pipeline_trace(LPVOID unused)
         current_heartbeat = *heartbeat;
         heartbeat_delta = current_heartbeat - previous_heartbeat;
         previous_heartbeat = current_heartbeat;
+        current_game_tick = *game_tick;
+        game_tick_delta = current_game_tick - previous_game_tick;
+        previous_game_tick = current_game_tick;
         master_7 = InterlockedExchange(
             &g_pipeline_message_counts[PIPELINE_QUEUE_MASTER][7], 0);
         master_9 = InterlockedExchange(
@@ -608,6 +728,10 @@ static DWORD WINAPI write_pipeline_trace(LPVOID unused)
             &g_pipeline_message_counts[PIPELINE_QUEUE_MASTER][10], 0);
         master_12 = InterlockedExchange(
             &g_pipeline_message_counts[PIPELINE_QUEUE_MASTER][12], 0);
+        master_20 = InterlockedExchange(
+            &g_pipeline_message_counts[PIPELINE_QUEUE_MASTER][20], 0);
+        master_22 = InterlockedExchange(
+            &g_pipeline_message_counts[PIPELINE_QUEUE_MASTER][22], 0);
         race_update = InterlockedExchange(
             &g_pipeline_message_counts[PIPELINE_QUEUE_RACE][20], 0);
         race_sync = InterlockedExchange(
@@ -621,12 +745,15 @@ static DWORD WINAPI write_pipeline_trace(LPVOID unused)
         snprintf(
             message,
             sizeof(message),
-            "pipeline/s heartbeat=%ld master(7=%ld 9=%ld 10=%ld 12=%ld) race(update=%ld sync=%ld draw=%ld) frontend(update=%ld draw=%ld)",
+            "pipeline/s heartbeat=%ld gameTick=%ld master(7=%ld 9=%ld 10=%ld 12=%ld 20=%ld 22=%ld) race(update=%ld sync=%ld draw=%ld) frontend(update=%ld draw=%ld)",
             heartbeat_delta,
+            game_tick_delta,
             master_7,
             master_9,
             master_10,
             master_12,
+            master_20,
+            master_22,
             race_update,
             race_sync,
             race_draw,
@@ -681,7 +808,7 @@ static BOOL set_high_frame_rate(BOOL enabled)
     snprintf(
         message,
         sizeof(message),
-        "%s scheduler: divisor %.6f at speed %d (%.3f ticks/sec)",
+        "%s scheduler: divisor %.6f at speed %d (%.3f presentation pulses/sec)",
         enabled ? "high-frame-rate" : "original-frame-rate",
         divisor,
         g_speed_percent,
@@ -755,7 +882,7 @@ static BOOL install_simulation_rate_gate(void)
     memcpy(gate, replacement, sizeof(replacement));
     FlushInstructionCache(GetCurrentProcess(), gate, sizeof(replacement));
     VirtualProtect(gate, sizeof(replacement), old_protection, &ignored);
-    write_log("verified 60 Hz presentation / 30 Hz scheduler split gate installed");
+    write_log("verified high-rate presentation / 30 Hz simulation split gate installed");
     return TRUE;
 }
 
@@ -792,7 +919,7 @@ static BOOL install_frame_rate_patch(void)
         return FALSE;
     }
 
-    write_log("verified frame-rate scheduler patch installed; original rate active, F11 toggles experimental high rate");
+    write_log("verified frame-rate scheduler patch installed; F11 toggles high presentation");
     return TRUE;
 }
 
@@ -1193,6 +1320,7 @@ static DWORD WINAPI install_window_hook(LPVOID unused)
     BOOL simulation_rate_gate_installed = FALSE;
     BOOL target_frame_rate_applied = FALSE;
     BOOL queue_send_hook_installed = FALSE;
+    BOOL race_worker_pacer_installed = FALSE;
     BOOL pipeline_trace_thread_started = FALSE;
     BOOL d3d9_intercept_hook_installed = FALSE;
 
@@ -1227,6 +1355,9 @@ static DWORD WINAPI install_window_hook(LPVOID unused)
         if (!queue_send_hook_installed) {
             queue_send_hook_installed = install_pipeline_trace_hook();
         }
+        if (!race_worker_pacer_installed) {
+            race_worker_pacer_installed = install_race_worker_pacer();
+        }
         if (g_pipeline_trace_enabled && queue_send_hook_installed &&
             !pipeline_trace_thread_started) {
             HANDLE trace_thread = CreateThread(
@@ -1252,7 +1383,8 @@ static DWORD WINAPI install_window_hook(LPVOID unused)
             race_camera_hook_installed &&
             texture_rectangle_hook_installed && frame_rate_patch_installed &&
             simulation_rate_gate_installed && queue_send_hook_installed &&
-            target_frame_rate_applied && d3d9_intercept_hook_installed) {
+            race_worker_pacer_installed && target_frame_rate_applied &&
+            d3d9_intercept_hook_installed) {
             break;
         }
         Sleep(100);
@@ -1275,6 +1407,9 @@ static DWORD WINAPI install_window_hook(LPVOID unused)
     }
     if (!queue_send_hook_installed) {
         write_log("timed out waiting for verified race synchronization queue code");
+    }
+    if (!race_worker_pacer_installed) {
+        write_log("timed out waiting for verified race worker pacing code");
     }
     if (!d3d9_intercept_hook_installed) {
         write_log("timed out installing the D3D9 extension hook");

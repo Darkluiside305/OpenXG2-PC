@@ -70,7 +70,8 @@ The **Frame rate** selector controls the retail window shim without changing
 the original executable or its gameplay clock. It offers:
 
 - `30 FPS (original)`: original presentation cadence.
-- `60 FPS (smooth)`: 60 Hz presentation with the original simulation timing.
+- `60 FPS (smooth)`: 60 Hz presentation with the complete retail race worker
+  paced to 60 Hz so timers, racers, weapons, and effects remain synchronized.
 - `120 FPS (experimental)`: four presentation pulses per original simulation
   step; use only for testing because the legacy DirectDraw path and monitor
   refresh may limit or destabilize it.
@@ -94,6 +95,34 @@ OpenXG2 saves the choice independently in:
 This keeps the selected resolution after Steam verifies, uninstalls, or
 reinstalls the retail game. On launch, OpenXG2 also synchronizes the two
 resolution lines in `LauncherSave.txt` so the original retail launcher agrees.
+
+## Controller configuration
+
+Open **Configure Controls...** in the launcher to use the controller profiles
+already included with the Steam release. The launcher detects these files below
+the game directory:
+
+```text
+Control Configs\Original Keyboard.reg
+Control Configs\Updated Keyboard.reg
+Control Configs\Xbox.reg
+Control Configs\PS4.reg
+```
+
+Selecting a profile imports the original game's DirectInput registry format.
+Before importing, OpenXG2 saves the current mapping to:
+
+```text
+%LOCALAPPDATA%\OpenXG2\controller-backup.reg
+```
+
+Use **Restore Backup** in the same dialog to return to the last mapping that
+was active before a preset was imported.
+
+The original game still owns the actual input behavior. For a fully custom
+keyboard layout, use **Original Launcher** or the game's in-game key redefine
+screen from the bike-select menu. This keeps custom mappings compatible with
+the retail input code instead of translating them through a second input layer.
 
 ## View distance
 
@@ -124,8 +153,8 @@ SteamGameId=582260
 ```
 
 This avoids opening two launchers while preserving the working Steam build.
-The **Original Launcher** button remains available for soundtrack, controller,
-or retail configuration changes.
+The **Original Launcher** button remains available for soundtrack, custom
+controller, or other retail configuration changes.
 
 ## Automatic texture sweep
 
@@ -170,3 +199,8 @@ loaded the expected local `DDRAW.dll`, `dxwrapper.dll`, and
 the 30 Hz original scheduler, and widescreen projection correction. The
 texture-pack log timestamp did not change, confirming that Original mode kept
 the replacement hook disabled.
+
+The launcher installer rebuilds and copies the corrected window shim on every
+install. Its self-test reports the paced 60 Hz retail race worker. This prevents
+the uncapped worker from running at roughly 72 Hz on modern systems without
+changing the retail executable on disk.

@@ -1,5 +1,6 @@
 # Build output
 launcher/bin/
+launcher/bin-controller-test/
 engine/*.dll
 engine/*.exe
 installer/build/
@@ -54,4 +55,3 @@ Desktop.ini
 
 # Installers in dist are intentional release artifacts.
 !dist/*.exe
-

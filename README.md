@@ -19,6 +19,7 @@ recompilation project, ROM code, RT64 work, or any Nintendo 64 assets.
 - Windowed operation on modern Windows
 - Widescreen projection correction
 - Selectable resolutions from 800x600 through 4K and ultrawide modes
+- Launcher control presets using the original game's DirectInput registry format
 - 30 FPS, 60 FPS, and experimental 120 FPS presentation modes
 - Original game timing preserved at 60 FPS
 - Input filtering when the game window is not focused
@@ -32,6 +33,20 @@ The project uses [DxWrapper](https://github.com/elishacloud/dxwrapper) for the
 DirectDraw/legacy Direct3D compatibility layer and an OpenXG2 32-bit shim for
 game-specific window, timing, widescreen, input, view-distance, and texture
 hooks.
+
+## Version 1.3.0
+
+- Fixed the retail race worker running at roughly 72 Hz on modern PCs by
+  pacing the complete race update to 60 Hz.
+- Fixed the in-game race and lap timers running faster than real time.
+- Kept AI racers, weapons, effects, damage, and other race systems synchronized
+  with the corrected timer instead of updating at different rates.
+- Preserved smooth 60 FPS menu and race presentation without changing the
+  retail executable on disk.
+- Added controller preset configuration and automatic mapping backup/restore
+  to the OpenXG2 launcher.
+- Updated the installer self-test to verify the corrected frame-timing profile
+  and controller files.
 
 ## Install
 
@@ -158,4 +173,3 @@ and assets belong to their respective owners.
 Original OpenXG2 code is released under the [MIT License](LICENSE). Bundled
 third-party components retain their own licenses; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-

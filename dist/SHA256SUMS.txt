@@ -1,3 +1,3 @@
-eadc51b650cd071cf3f2f170b492ffc49e0c36e6ae6665a8ff251afe6a311a0d  OpenXG2-Launcher-Setup.exe
+01067f1fd570572d76b8884de97b73ac6972822ffcc13f2c7652d569bd76b1f9  OpenXG2-Launcher-Setup.exe
 5946f0f53ac4aa10eb52180c97a6cc3fee2abd2c1a86e91fbbe087a39cd768f6  OpenXG2-Remote-Upscale-Server-Setup.exe
 c1f604f7df19f943480d0129a63282c0de1d496106288a42d83996d32b483975  OpenXG2-Texture-Upscale-Studio-Setup.exe

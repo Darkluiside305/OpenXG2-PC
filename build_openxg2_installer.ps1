@@ -1,6 +1,7 @@
 param(
     [switch]$SkipTests,
-    [switch]$BootstrapInnoSetup
+    [switch]$BootstrapInnoSetup,
+    [string]$Compiler
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,7 +58,11 @@ foreach ($required in @(
     }
 }
 
-& (Join-Path $root "build_xg2_window_shim.ps1") -Force
+if ($Compiler) {
+    & (Join-Path $root "build_xg2_window_shim.ps1") -Force -Compiler $Compiler
+} else {
+    & (Join-Path $root "build_xg2_window_shim.ps1") -Force
+}
 & (Join-Path $root "build_openxg2_launcher.ps1") -GameDir $gameDir
 
 Reset-ProjectDirectory $buildRoot

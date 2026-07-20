@@ -13,8 +13,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Texture pack switch launcher for Extreme-G 2")]
 [assembly: AssemblyCompany("OpenXG2")]
 [assembly: AssemblyProduct("OpenXG2 Launcher")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace OpenXG2
 {
@@ -29,6 +29,242 @@ namespace OpenXG2
         Original,
         Extended,
         Maximum
+    }
+
+    internal sealed class ControllerPreset
+    {
+        public const string CurrentId = "Current";
+        public const string RegistryKey =
+            @"HKCU\Software\Classes\VirtualStore\MACHINE\SOFTWARE\Wow6432Node\Acclaim Entertainment\XGII\1.00";
+
+        public readonly string Id;
+        public readonly string DisplayName;
+        public readonly string FileName;
+        public readonly string Description;
+
+        public ControllerPreset(
+            string id,
+            string displayName,
+            string fileName,
+            string description)
+        {
+            Id = id;
+            DisplayName = displayName;
+            FileName = fileName;
+            Description = description;
+        }
+
+        public string ResolvePath(string gameDirectory)
+        {
+            if (string.IsNullOrEmpty(FileName))
+            {
+                return string.Empty;
+            }
+            return Path.Combine(gameDirectory, "Control Configs", FileName);
+        }
+
+        public override string ToString()
+        {
+            return DisplayName;
+        }
+
+        public static ControllerPreset[] GetAll()
+        {
+            return new ControllerPreset[]
+            {
+                new ControllerPreset(
+                    CurrentId,
+                    "Keep current settings",
+                    string.Empty,
+                    "Leave the existing game mapping unchanged."),
+                new ControllerPreset(
+                    "OriginalKeyboard",
+                    "Original Keyboard",
+                    "Original Keyboard.reg",
+                    "The keyboard layout documented by the original PC release."),
+                new ControllerPreset(
+                    "UpdatedKeyboard",
+                    "Updated Keyboard",
+                    "Updated Keyboard.reg",
+                    "A revised keyboard layout supplied with the Steam release."),
+                new ControllerPreset(
+                    "Xbox",
+                    "Xbox Controller",
+                    "Xbox.reg",
+                    "The bundled Xbox-style DirectInput mapping."),
+                new ControllerPreset(
+                    "PS4",
+                    "PS4 Controller",
+                    "PS4.reg",
+                    "The bundled PlayStation-style DirectInput mapping.")
+            };
+        }
+
+        public static ControllerPreset Find(string id)
+        {
+            foreach (ControllerPreset preset in GetAll())
+            {
+                if (preset.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return preset;
+                }
+            }
+            return GetAll()[0];
+        }
+    }
+
+    internal static class ControllerPresetStore
+    {
+        public static string BackupPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "OpenXG2",
+                    "controller-backup.reg");
+            }
+        }
+
+        public static bool TryApply(
+            ControllerPreset preset,
+            string gameDirectory,
+            out string error)
+        {
+            error = string.Empty;
+            if (preset == null || preset.Id == ControllerPreset.CurrentId)
+            {
+                return true;
+            }
+
+            string presetPath = preset.ResolvePath(gameDirectory);
+            if (!File.Exists(presetPath))
+            {
+                error = "The preset file was not found:\r\n" + presetPath;
+                return false;
+            }
+            if (!IsSafePresetFile(presetPath))
+            {
+                error = "The preset does not contain the expected Extreme-G 2 controller registry key.";
+                return false;
+            }
+
+            TryBackupCurrentMapping();
+            int exitCode;
+            string output;
+            if (!TryRunReg(
+                "import \"" + presetPath + "\"",
+                out exitCode,
+                out output) || exitCode != 0)
+            {
+                error = "Windows could not import the controller preset.";
+                if (!string.IsNullOrWhiteSpace(output))
+                {
+                    error += "\r\n\r\n" + output.Trim();
+                }
+                return false;
+            }
+            return true;
+        }
+
+        public static bool TryRestoreBackup(out string error)
+        {
+            error = string.Empty;
+            if (!File.Exists(BackupPath))
+            {
+                error = "No controller backup has been created yet.";
+                return false;
+            }
+            if (!IsSafePresetFile(BackupPath))
+            {
+                error = "The controller backup does not contain the expected Extreme-G 2 registry key.";
+                return false;
+            }
+
+            int exitCode;
+            string output;
+            if (!TryRunReg(
+                "import \"" + BackupPath + "\"",
+                out exitCode,
+                out output) || exitCode != 0)
+            {
+                error = "Windows could not restore the controller backup.";
+                if (!string.IsNullOrWhiteSpace(output))
+                {
+                    error += "\r\n\r\n" + output.Trim();
+                }
+                return false;
+            }
+            return true;
+        }
+
+        private static bool IsSafePresetFile(string path)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(path);
+            }
+            catch
+            {
+                return false;
+            }
+
+            string normalized = text.ToUpperInvariant();
+            string expectedKey =
+                "[HKEY_CURRENT_USER\\SOFTWARE\\CLASSES\\VIRTUALSTORE\\MACHINE\\SOFTWARE\\WOW6432NODE\\ACCLAIM ENTERTAINMENT\\XGII\\1.00]";
+            return normalized.Contains(expectedKey) &&
+                normalized.Contains("\"CONT1DIGITAL\"") &&
+                normalized.Contains("\"CONT1ANALOGUE\"");
+        }
+
+        private static void TryBackupCurrentMapping()
+        {
+            string directory = Path.GetDirectoryName(BackupPath);
+            if (!Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            int exitCode;
+            string output;
+            TryRunReg(
+                "export \"" + ControllerPreset.RegistryKey + "\" \"" + BackupPath + "\" /y",
+                out exitCode,
+                out output);
+        }
+
+        private static bool TryRunReg(
+            string arguments,
+            out int exitCode,
+            out string output)
+        {
+            exitCode = -1;
+            output = string.Empty;
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo();
+                startInfo.FileName = "reg.exe";
+                startInfo.Arguments = arguments;
+                startInfo.UseShellExecute = false;
+                startInfo.CreateNoWindow = true;
+                startInfo.RedirectStandardOutput = true;
+                startInfo.RedirectStandardError = true;
+                using (Process process = Process.Start(startInfo))
+                {
+                    output = process.StandardOutput.ReadToEnd() +
+                        process.StandardError.ReadToEnd();
+                    process.WaitForExit();
+                    exitCode = process.ExitCode;
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                output = exception.Message;
+                return false;
+            }
+        }
     }
 
     internal sealed class GameSettings
@@ -191,6 +427,7 @@ namespace OpenXG2
         public int ResolutionWidth;
         public int ResolutionHeight;
         public string PackRoot;
+        public string ControllerPresetId = ControllerPreset.CurrentId;
 
         public static string SettingsPath
         {
@@ -264,6 +501,10 @@ namespace OpenXG2
                 {
                     settings.ResolutionHeight = ParseBounded(value, 0, 200, 4320);
                 }
+                else if (key.Equals("ControllerPreset", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.ControllerPresetId = ControllerPreset.Find(value).Id;
+                }
             }
             return settings;
         }
@@ -304,7 +545,8 @@ namespace OpenXG2
                     "TargetFps=" + TargetFps,
                     "ResolutionWidth=" + ResolutionWidth,
                     "ResolutionHeight=" + ResolutionHeight,
-                    "TexturePackRoot=" + PackRoot
+                    "TexturePackRoot=" + PackRoot,
+                    "ControllerPreset=" + ControllerPreset.Find(ControllerPresetId).Id
                 },
                 Encoding.ASCII);
         }
@@ -480,6 +722,293 @@ namespace OpenXG2
                 }
                 Thread.Sleep(100);
             }
+        }
+    }
+
+    internal sealed class ControllerConfigForm : Form
+    {
+        private static readonly Color WindowColor = Color.FromArgb(16, 19, 25);
+        private static readonly Color HeaderColor = Color.FromArgb(21, 26, 34);
+        private static readonly Color SurfaceColor = Color.FromArgb(31, 37, 47);
+        private static readonly Color PrimaryColor = Color.FromArgb(0, 184, 212);
+        private static readonly Color MainTextColor = Color.FromArgb(239, 243, 247);
+        private static readonly Color MutedTextColor = Color.FromArgb(159, 170, 184);
+        private static readonly Color GoodColor = Color.FromArgb(87, 201, 137);
+        private static readonly Color WarningColor = Color.FromArgb(238, 177, 67);
+
+        private readonly string gameDirectory;
+        private readonly string originalLauncher;
+        private readonly LauncherSettings launcherSettings;
+        private readonly ComboBox presetBox;
+        private readonly Label descriptionLabel;
+        private readonly Label pathLabel;
+        private readonly Label statusLabel;
+        private readonly Button applyButton;
+
+        public ControllerConfigForm(string gameDirectory, LauncherSettings launcherSettings)
+        {
+            this.gameDirectory = gameDirectory;
+            this.launcherSettings = launcherSettings;
+            originalLauncher = Path.Combine(gameDirectory, "Play Extreme G-2.exe");
+
+            Text = "OpenXG2 Controls";
+            ClientSize = new Size(600, 310);
+            MinimumSize = new Size(616, 349);
+            MaximumSize = new Size(616, 349);
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            BackColor = WindowColor;
+            ForeColor = MainTextColor;
+            Font = new Font("Segoe UI", 9.0f, FontStyle.Regular, GraphicsUnit.Point);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
+            Panel header = new Panel();
+            header.Dock = DockStyle.Top;
+            header.Height = 66;
+            header.BackColor = HeaderColor;
+            Controls.Add(header);
+
+            Label title = new Label();
+            title.Text = "CONTROL CONFIGURATION";
+            title.Font = new Font("Segoe UI Semibold", 11.0f, FontStyle.Bold);
+            title.ForeColor = MainTextColor;
+            title.AutoSize = true;
+            title.Location = new Point(24, 14);
+            header.Controls.Add(title);
+
+            Label subtitle = new Label();
+            subtitle.Text = "Use the original DirectInput profiles shipped with the Steam release.";
+            subtitle.ForeColor = MutedTextColor;
+            subtitle.AutoSize = true;
+            subtitle.Location = new Point(24, 38);
+            header.Controls.Add(subtitle);
+
+            Label presetLabel = new Label();
+            presetLabel.Text = "Preset";
+            presetLabel.ForeColor = MutedTextColor;
+            presetLabel.AutoSize = false;
+            presetLabel.Size = new Size(100, 26);
+            presetLabel.Location = new Point(24, 91);
+            Controls.Add(presetLabel);
+
+            presetBox = new ComboBox();
+            presetBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            presetBox.FlatStyle = FlatStyle.Flat;
+            presetBox.BackColor = SurfaceColor;
+            presetBox.ForeColor = MainTextColor;
+            presetBox.Size = new Size(360, 26);
+            presetBox.Location = new Point(136, 87);
+            foreach (ControllerPreset preset in ControllerPreset.GetAll())
+            {
+                presetBox.Items.Add(preset);
+            }
+            presetBox.SelectedIndexChanged += PresetChanged;
+            Controls.Add(presetBox);
+
+            descriptionLabel = new Label();
+            descriptionLabel.AutoSize = false;
+            descriptionLabel.Size = new Size(536, 42);
+            descriptionLabel.Location = new Point(24, 128);
+            descriptionLabel.ForeColor = MainTextColor;
+            Controls.Add(descriptionLabel);
+
+            pathLabel = new Label();
+            pathLabel.AutoSize = false;
+            pathLabel.Size = new Size(536, 38);
+            pathLabel.Location = new Point(24, 172);
+            pathLabel.ForeColor = MutedTextColor;
+            pathLabel.AutoEllipsis = true;
+            Controls.Add(pathLabel);
+
+            statusLabel = new Label();
+            statusLabel.AutoSize = false;
+            statusLabel.Size = new Size(536, 22);
+            statusLabel.Location = new Point(24, 213);
+            statusLabel.ForeColor = MutedTextColor;
+            Controls.Add(statusLabel);
+
+            Button originalButton = CreateButton("Original Launcher", 24, 250, 100);
+            originalButton.Enabled = File.Exists(originalLauncher);
+            originalButton.Click += OpenOriginalLauncher;
+            Controls.Add(originalButton);
+
+            Button folderButton = CreateButton("Preset Folder", 132, 250, 100);
+            folderButton.Click += OpenPresetFolder;
+            Controls.Add(folderButton);
+
+            Button restoreButton = CreateButton("Restore Backup", 240, 250, 105);
+            restoreButton.Click += RestoreBackup;
+            Controls.Add(restoreButton);
+
+            Button closeButton = CreateButton("Close", 353, 250, 70);
+            closeButton.DialogResult = DialogResult.Cancel;
+            Controls.Add(closeButton);
+
+            applyButton = CreateButton("Apply Preset", 431, 250, 145);
+            applyButton.BackColor = PrimaryColor;
+            applyButton.ForeColor = Color.FromArgb(7, 24, 29);
+            applyButton.Click += ApplyPreset;
+            Controls.Add(applyButton);
+            AcceptButton = applyButton;
+            CancelButton = closeButton;
+
+            ControllerPreset selected = ControllerPreset.Find(launcherSettings.ControllerPresetId);
+            presetBox.SelectedIndex = FindPresetIndex(selected.Id);
+            RefreshSelection();
+        }
+
+        private Button CreateButton(string text, int x, int y, int width)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.ForeColor = MainTextColor;
+            button.BackColor = SurfaceColor;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderColor = Color.FromArgb(70, 80, 96);
+            button.FlatAppearance.BorderSize = 1;
+            button.Cursor = Cursors.Hand;
+            button.Size = new Size(width, 34);
+            button.Location = new Point(x, y);
+            return button;
+        }
+
+        private int FindPresetIndex(string id)
+        {
+            for (int index = 0; index < presetBox.Items.Count; ++index)
+            {
+                ControllerPreset preset = presetBox.Items[index] as ControllerPreset;
+                if (preset != null && preset.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return index;
+                }
+            }
+            return 0;
+        }
+
+        private ControllerPreset SelectedPreset()
+        {
+            return presetBox.SelectedItem as ControllerPreset ?? ControllerPreset.GetAll()[0];
+        }
+
+        private void PresetChanged(object sender, EventArgs eventArgs)
+        {
+            RefreshSelection();
+        }
+
+        private void RefreshSelection()
+        {
+            ControllerPreset preset = SelectedPreset();
+            string presetPath = preset.ResolvePath(gameDirectory);
+            descriptionLabel.Text = preset.Description;
+            if (preset.Id == ControllerPreset.CurrentId)
+            {
+                pathLabel.Text = "No registry changes will be made.";
+                statusLabel.Text = "The current mapping remains active.";
+                statusLabel.ForeColor = MutedTextColor;
+                applyButton.Enabled = true;
+                return;
+            }
+
+            pathLabel.Text = "Profile: " + presetPath;
+            bool available = File.Exists(presetPath);
+            statusLabel.Text = available
+                ? "Profile available. Applying it backs up the current mapping first."
+                : "Profile not found in this Steam installation.";
+            statusLabel.ForeColor = available ? GoodColor : WarningColor;
+            applyButton.Enabled = available;
+        }
+
+        private void ApplyPreset(object sender, EventArgs eventArgs)
+        {
+            ControllerPreset preset = SelectedPreset();
+            string error;
+            if (!ControllerPresetStore.TryApply(preset, gameDirectory, out error))
+            {
+                MessageBox.Show(
+                    this,
+                    error,
+                    "OpenXG2 Controls",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return;
+            }
+
+            launcherSettings.ControllerPresetId = preset.Id;
+            launcherSettings.Save();
+            statusLabel.Text = preset.Id == ControllerPreset.CurrentId
+                ? "Current controller settings selected."
+                : "Controller preset applied successfully.";
+            statusLabel.ForeColor = GoodColor;
+            MessageBox.Show(
+                this,
+                preset.Id == ControllerPreset.CurrentId
+                    ? "The current controller mapping was kept."
+                    : "The controller preset was applied. Restart the game if it is currently running.",
+                "OpenXG2 Controls",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            DialogResult = DialogResult.OK;
+        }
+
+        private void OpenOriginalLauncher(object sender, EventArgs eventArgs)
+        {
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo();
+                startInfo.FileName = originalLauncher;
+                startInfo.WorkingDirectory = gameDirectory;
+                startInfo.UseShellExecute = true;
+                Process.Start(startInfo);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    this,
+                    exception.Message,
+                    "OpenXG2 Controls",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        private void OpenPresetFolder(object sender, EventArgs eventArgs)
+        {
+            string folder = Path.Combine(gameDirectory, "Control Configs");
+            if (!Directory.Exists(folder))
+            {
+                folder = gameDirectory;
+            }
+            ProcessStartInfo startInfo = new ProcessStartInfo();
+            startInfo.FileName = "explorer.exe";
+            startInfo.Arguments = "\"" + folder + "\"";
+            startInfo.UseShellExecute = true;
+            Process.Start(startInfo);
+        }
+
+        private void RestoreBackup(object sender, EventArgs eventArgs)
+        {
+            string error;
+            if (!ControllerPresetStore.TryRestoreBackup(out error))
+            {
+                MessageBox.Show(
+                    this,
+                    error,
+                    "OpenXG2 Controls",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            launcherSettings.ControllerPresetId = ControllerPreset.CurrentId;
+            launcherSettings.Save();
+            MessageBox.Show(
+                this,
+                "The last backed-up controller mapping was restored.",
+                "OpenXG2 Controls",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            DialogResult = DialogResult.OK;
         }
     }
 
@@ -694,6 +1223,22 @@ namespace OpenXG2
             PopulateResolutionOptions();
             resolutionBox.SelectedIndexChanged += ResolutionChanged;
             content.Controls.Add(resolutionBox);
+
+            Label controllerLabel = new Label();
+            controllerLabel.Text = "Controller";
+            controllerLabel.ForeColor = MutedTextColor;
+            controllerLabel.AutoSize = false;
+            controllerLabel.Size = new Size(100, 26);
+            controllerLabel.Location = new Point(386, 243);
+            content.Controls.Add(controllerLabel);
+
+            Button controllerButton = CreateSecondaryButton(
+                "Configure Controls...",
+                498,
+                239,
+                220);
+            controllerButton.Click += OpenControllerConfig;
+            content.Controls.Add(controllerButton);
 
             AddInfoRow(content, "Executable", gameExecutable, 267);
 
@@ -917,11 +1462,14 @@ namespace OpenXG2
             string textureSelection = originalModeButton.Checked
                 ? "original retail textures"
                 : "installed HD replacement pack";
+            string controllerSelection = ControllerPreset.Find(
+                launcherSettings.ControllerPresetId).DisplayName;
             selectedModeLabel.Text = string.Format(
-                "Selected: {0}   |   {1}   |   {2}",
+                "Selected: {0}   |   {1}   |   {2}   |   {3}",
                 textureSelection,
                 viewDistanceBox.SelectedItem,
-                resolutionBox.SelectedItem);
+                resolutionBox.SelectedItem,
+                controllerSelection);
         }
 
         private bool HasRequiredRuntimeFiles()
@@ -993,6 +1541,19 @@ namespace OpenXG2
                     "OpenXG2 Launcher",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
+            }
+        }
+
+        private void OpenControllerConfig(object sender, EventArgs eventArgs)
+        {
+            using (ControllerConfigForm form = new ControllerConfigForm(
+                gameDirectory,
+                launcherSettings))
+            {
+                if (form.ShowDialog(this) == DialogResult.OK)
+                {
+                    RefreshModePresentation();
+                }
             }
         }
 
@@ -1157,10 +1718,25 @@ namespace OpenXG2
             report.AppendLine("Arguments: " + gameSettings.Arguments);
             report.AppendLine(string.Format("Resolution: {0} x {1}", gameSettings.Width, gameSettings.Height));
             report.AppendLine("Target FPS: " + gameSettings.TargetFps);
+            report.AppendLine(
+                "Frame timing: 60 Hz presentation with paced 60 Hz retail race worker");
             report.AppendLine("Pack root: " + packStatus.Root);
             report.AppendLine("HD manifest: " + (packStatus.ManifestPresent ? "PASS" : "NOT INSTALLED"));
             report.AppendLine("HD replacements: " + packStatus.ReplacementCount);
             report.AppendLine("HD selectable: " + (packStatus.Ready ? "YES" : "NO"));
+            report.AppendLine(
+                "Controller preset: " +
+                ControllerPreset.Find(launcherSettings.ControllerPresetId).DisplayName);
+            int controllerPresetCount = 0;
+            foreach (ControllerPreset preset in ControllerPreset.GetAll())
+            {
+                if (preset.Id != ControllerPreset.CurrentId &&
+                    File.Exists(preset.ResolvePath(normalizedGameDirectory)))
+                {
+                    ++controllerPresetCount;
+                }
+            }
+            report.AppendLine("Controller presets found: " + controllerPresetCount + "/4");
 
             ProcessStartInfo original = LaunchContract.Create(
                 normalizedGameDirectory,

@@ -1,5 +1,5 @@
 #define AppName "OpenXG2 Launcher"
-#define AppVersion "1.1.0"
+#define AppVersion "1.3.0"
 #define AppPublisher "OpenXG2 Project"
 #define AppExeName "OpenXG2 Launcher.exe"
 

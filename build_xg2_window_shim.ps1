@@ -30,9 +30,14 @@ if (-not $compiler) {
     if (Test-Path -LiteralPath $localCompiler -PathType Leaf) {
         $compiler = $localCompiler
     } else {
-        $command = Get-Command i686-w64-mingw32-gcc -ErrorAction SilentlyContinue
-        if ($command) {
-            $compiler = $command.Source
+        $siblingCompiler = Join-Path $PSScriptRoot "..\openxg2\tools\mingw32\bin\i686-w64-mingw32-gcc.exe"
+        if (Test-Path -LiteralPath $siblingCompiler -PathType Leaf) {
+            $compiler = $siblingCompiler
+        } else {
+            $command = Get-Command i686-w64-mingw32-gcc -ErrorAction SilentlyContinue
+            if ($command) {
+                $compiler = $command.Source
+            }
         }
     }
 }

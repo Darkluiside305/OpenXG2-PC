@@ -28,6 +28,10 @@ foreach ($name in @("xg2pc.exe", "Play Extreme G-2.exe")) {
 foreach ($name in @("DDraw.dll", "D3DImm.dll", "dgVoodoo.conf", "LauncherSave.txt")) {
     Copy-Item -LiteralPath (Join-Path $legacy $name) -Destination $game
 }
+$controlConfigs = Join-Path $steam "Control Configs"
+if (Test-Path -LiteralPath $controlConfigs -PathType Container) {
+    Copy-Item -LiteralPath $controlConfigs -Destination $game -Recurse
+}
 
 $before = @{}
 foreach ($name in @(
@@ -89,7 +93,8 @@ if ($launcherTest.ExitCode -ne 0) {
 }
 $reportText = Get-Content -LiteralPath $report -Raw
 if ($reportText -notmatch '(?m)^Resolution: 1920 x 1080\r?$' -or
-    $reportText -notmatch '(?m)^Arguments: .* -w1920 -h1080 ') {
+    $reportText -notmatch '(?m)^Arguments: .* -w1920 -h1080 ' -or
+    $reportText -notmatch '(?m)^Controller presets found: 4/4\r?$') {
     throw "Setup did not apply the selected 1920x1080 resolution"
 }
 

@@ -71,7 +71,7 @@ on the calling thread.
 
 After that fix, the retail process remained responsive at 1920x1080 while the
 log recorded 851 replacement bindings and zero replacement decode/upload
-failures. Widescreen and the 60 Hz presentation / 30 Hz simulation split also
+failures. Widescreen and the 60 Hz presentation / paced 60 Hz race worker also
 remained active.
 
 ## Deterministic HD experiment

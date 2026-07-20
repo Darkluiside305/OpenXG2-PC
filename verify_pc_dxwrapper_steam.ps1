@@ -66,8 +66,10 @@ if (Test-Path -LiteralPath $windowLog) {
     do {
         $windowLogText = Get-Content -LiteralPath $windowLog -Raw
         $proofMarkers = @(
-            "verified 60 Hz presentation / 30 Hz scheduler split gate installed",
-            "race synchronization queue hook installed",
+            "verified high-rate presentation / 30 Hz simulation split gate installed",
+            "race worker paced at 60 Hz",
+            "verified 72-to-60 Hz race worker pacing trampoline installed",
+            "verified frame-rate scheduler patch installed",
             "high-frame-rate scheduler: divisor 15.000000"
         )
         $proofResolutionMatches = [regex]::Matches(
@@ -98,8 +100,10 @@ if (Test-Path -LiteralPath $windowLog) {
 
     $resolutionMatches = [regex]::Matches($windowLogText, "requested render resolution (\d+)x(\d+)")
     $requiredFrameRateMarkers = @(
-        "verified 60 Hz presentation / 30 Hz scheduler split gate installed",
-        "race synchronization queue hook installed",
+        "verified high-rate presentation / 30 Hz simulation split gate installed",
+        "race worker paced at 60 Hz",
+        "verified 72-to-60 Hz race worker pacing trampoline installed",
+        "verified frame-rate scheduler patch installed",
         "high-frame-rate scheduler: divisor 15.000000"
     )
     foreach ($marker in $requiredFrameRateMarkers) {

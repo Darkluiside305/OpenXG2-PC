@@ -60,6 +60,8 @@ $manifest = [ordered]@{
     Launcher = $launcherDestination
     LauncherSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $launcherDestination).Hash
     WindowShimSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $shimDestination).Hash
+    FrameTimingProfile = "Retail30HzSimulation"
+    FrameTimingNote = "High-rate presentation uses a 60 Hz race worker with alternating full/interpolated updates."
     Settings = Join-Path $env:LOCALAPPDATA "OpenXG2\launcher.ini"
     TexturePackRoot = Join-Path $env:LOCALAPPDATA "OpenXG2\texture_pack"
 }
