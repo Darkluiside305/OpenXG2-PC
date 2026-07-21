@@ -27,7 +27,7 @@ static volatile LONG g_high_frame_rate_enabled;
 static volatile LONG g_high_rate_pulse_phase;
 static volatile LONG g_race_sync_phase;
 static volatile LONG g_race_worker_phase;
-static volatile LONG g_smooth_effects_enabled;
+static volatile LONG g_smooth_effects_enabled = 1;
 static int g_race_sync_message = 22;
 static BOOL g_pipeline_trace_enabled;
 static BOOL g_d3d9_transform_trace_enabled;
@@ -46,15 +46,51 @@ typedef HRESULT (WINAPI *d3d9_set_transform_function)(
     IDirect3DDevice9 *device,
     D3DTRANSFORMSTATETYPE state,
     const D3DMATRIX *matrix);
+typedef HRESULT (WINAPI *d3d9_set_render_state_function)(
+    IDirect3DDevice9 *device,
+    D3DRENDERSTATETYPE state,
+    DWORD value);
+typedef HRESULT (WINAPI *d3d9_draw_primitive_up_function)(
+    IDirect3DDevice9 *device,
+    D3DPRIMITIVETYPE primitive_type,
+    UINT primitive_count,
+    const void *vertex_data,
+    UINT vertex_stride);
+typedef HRESULT (WINAPI *d3d9_draw_indexed_primitive_up_function)(
+    IDirect3DDevice9 *device,
+    D3DPRIMITIVETYPE primitive_type,
+    UINT min_vertex_index,
+    UINT vertex_count,
+    UINT primitive_count,
+    const void *index_data,
+    D3DFORMAT index_format,
+    const void *vertex_data,
+    UINT vertex_stride);
+typedef HRESULT (WINAPI *d3d9_get_fvf_function)(
+    IDirect3DDevice9 *device,
+    DWORD *fvf);
+typedef HRESULT (WINAPI *d3d9_set_fvf_function)(
+    IDirect3DDevice9 *device,
+    DWORD fvf);
+typedef HRESULT (WINAPI *d3d9_set_software_vertex_processing_function)(
+    IDirect3DDevice9 *device,
+    BOOL software);
 
 static direct3d_create9_function g_original_direct3d_create9;
 static d3d9_create_device_function g_original_d3d9_create_device;
 static d3d9_set_transform_function g_original_d3d9_set_transform;
+static d3d9_set_render_state_function g_original_d3d9_set_render_state;
+static d3d9_draw_primitive_up_function g_original_d3d9_draw_primitive_up;
+static d3d9_draw_indexed_primitive_up_function g_original_d3d9_draw_indexed_primitive_up;
+static d3d9_set_fvf_function g_original_d3d9_set_fvf;
 static D3DMATRIX g_last_projection_matrix;
 static BOOL g_have_last_projection_matrix;
 static DWORD g_last_view_transform_log_tick;
 static DWORD g_last_world_transform_log_tick;
 static volatile LONG g_transform_log_sequence;
+static volatile LONG g_legacy_clipping_log_written;
+static volatile LONG g_software_vertex_log_written;
+static volatile LONG g_vertex_mode_log_written;
 
 enum pipeline_queue {
     PIPELINE_QUEUE_MASTER,
@@ -251,6 +287,117 @@ static HRESULT WINAPI traced_d3d9_set_transform(
     return g_original_d3d9_set_transform(device, state, matrix);
 }
 
+static HRESULT WINAPI compatible_d3d9_set_render_state(
+    IDirect3DDevice9 *device,
+    D3DRENDERSTATETYPE state,
+    DWORD value)
+{
+    if (state == D3DRS_CLIPPING && value == FALSE) {
+        value = TRUE;
+        if (InterlockedCompareExchange(
+                &g_legacy_clipping_log_written,
+                1,
+                0) == 0) {
+            write_log(
+                "AMD/Intel compatibility: preserved D3D9 viewport clipping");
+        }
+    }
+    return g_original_d3d9_set_render_state(device, state, value);
+}
+
+static BOOL select_legacy_vertex_processing(IDirect3DDevice9 *device, DWORD fvf)
+{
+    void ***object_vtable = (void ***)device;
+    d3d9_set_software_vertex_processing_function set_software;
+    BOOL software;
+
+    if (!object_vtable || !*object_vtable) {
+        return FALSE;
+    }
+
+    memcpy(&set_software, &(*object_vtable)[77], sizeof(set_software));
+    if (!set_software) {
+        return FALSE;
+    }
+
+    software = (fvf & D3DFVF_XYZRHW) == 0;
+    if (SUCCEEDED(set_software(device, software)) &&
+        InterlockedCompareExchange(&g_vertex_mode_log_written, 1, 0) == 0) {
+        write_log(
+            "AMD/Intel compatibility: mixed vertex mode, world=software transformed=hardware");
+    }
+    return TRUE;
+}
+
+static HRESULT WINAPI compatible_d3d9_set_fvf(
+    IDirect3DDevice9 *device,
+    DWORD fvf)
+{
+    HRESULT result = g_original_d3d9_set_fvf(device, fvf);
+    if (SUCCEEDED(result)) {
+        select_legacy_vertex_processing(device, fvf);
+    }
+    return result;
+}
+
+static HRESULT WINAPI compatible_d3d9_draw_primitive_up(
+    IDirect3DDevice9 *device,
+    D3DPRIMITIVETYPE primitive_type,
+    UINT primitive_count,
+    const void *vertex_data,
+    UINT vertex_stride)
+{
+    DWORD fvf = 0;
+    void ***object_vtable = (void ***)device;
+    d3d9_get_fvf_function get_fvf;
+    if (object_vtable && *object_vtable) {
+        memcpy(&get_fvf, &(*object_vtable)[90], sizeof(get_fvf));
+        if (get_fvf) {
+            get_fvf(device, &fvf);
+        }
+    }
+    select_legacy_vertex_processing(device, fvf);
+    return g_original_d3d9_draw_primitive_up(
+        device,
+        primitive_type,
+        primitive_count,
+        vertex_data,
+        vertex_stride);
+}
+
+static HRESULT WINAPI compatible_d3d9_draw_indexed_primitive_up(
+    IDirect3DDevice9 *device,
+    D3DPRIMITIVETYPE primitive_type,
+    UINT min_vertex_index,
+    UINT vertex_count,
+    UINT primitive_count,
+    const void *index_data,
+    D3DFORMAT index_format,
+    const void *vertex_data,
+    UINT vertex_stride)
+{
+    DWORD fvf = 0;
+    void ***object_vtable = (void ***)device;
+    d3d9_get_fvf_function get_fvf;
+    if (object_vtable && *object_vtable) {
+        memcpy(&get_fvf, &(*object_vtable)[90], sizeof(get_fvf));
+        if (get_fvf) {
+            get_fvf(device, &fvf);
+        }
+    }
+    select_legacy_vertex_processing(device, fvf);
+    return g_original_d3d9_draw_indexed_primitive_up(
+        device,
+        primitive_type,
+        min_vertex_index,
+        vertex_count,
+        primitive_count,
+        index_data,
+        index_format,
+        vertex_data,
+        vertex_stride);
+}
+
 static HRESULT WINAPI traced_d3d9_create_device(
     IDirect3D9 *direct3d,
     UINT adapter,
@@ -260,6 +407,35 @@ static HRESULT WINAPI traced_d3d9_create_device(
     D3DPRESENT_PARAMETERS *presentation_parameters,
     IDirect3DDevice9 **device)
 {
+    D3DADAPTER_IDENTIFIER9 adapter_identifier;
+    BOOL needs_legacy_clipping = FALSE;
+
+    ZeroMemory(&adapter_identifier, sizeof(adapter_identifier));
+    if (direct3d && SUCCEEDED(direct3d->lpVtbl->GetAdapterIdentifier(
+            direct3d,
+            adapter,
+            0,
+            &adapter_identifier))) {
+        needs_legacy_clipping =
+            adapter_identifier.VendorId == 0x1002 ||
+            adapter_identifier.VendorId == 0x8086;
+    }
+
+    if (needs_legacy_clipping) {
+        behavior_flags &= ~(D3DCREATE_HARDWARE_VERTEXPROCESSING |
+            D3DCREATE_MIXED_VERTEXPROCESSING |
+            D3DCREATE_SOFTWARE_VERTEXPROCESSING |
+            D3DCREATE_PUREDEVICE);
+        behavior_flags |= D3DCREATE_SOFTWARE_VERTEXPROCESSING;
+        if (InterlockedCompareExchange(
+                &g_software_vertex_log_written,
+                1,
+                0) == 0) {
+            write_log(
+                "AMD/Intel compatibility: forcing D3D9 software vertex processing");
+        }
+    }
+
     HRESULT result = g_original_d3d9_create_device(
         direct3d,
         adapter,
@@ -269,6 +445,44 @@ static HRESULT WINAPI traced_d3d9_create_device(
         presentation_parameters,
         device);
     if (SUCCEEDED(result) && device && *device) {
+        if (needs_legacy_clipping) {
+            if (!patch_vtable_entry(
+                    *device,
+                    57,
+                    (void *)compatible_d3d9_set_render_state,
+                    (void **)&g_original_d3d9_set_render_state,
+                    "AMD/Intel legacy clipping compatibility hook installed")) {
+                write_log(
+                    "failed to install the AMD/Intel clipping compatibility hook");
+            }
+            if (!patch_vtable_entry(
+                    *device,
+                    83,
+                    (void *)compatible_d3d9_draw_primitive_up,
+                    (void **)&g_original_d3d9_draw_primitive_up,
+                    "AMD/Intel DrawPrimitiveUP vertex-mode hook installed")) {
+                write_log(
+                    "failed to install the AMD/Intel DrawPrimitiveUP vertex-mode hook");
+            }
+            if (!patch_vtable_entry(
+                    *device,
+                    84,
+                    (void *)compatible_d3d9_draw_indexed_primitive_up,
+                    (void **)&g_original_d3d9_draw_indexed_primitive_up,
+                    "AMD/Intel DrawIndexedPrimitiveUP vertex-mode hook installed")) {
+                    write_log(
+                    "failed to install the AMD/Intel DrawIndexedPrimitiveUP vertex-mode hook");
+            }
+            if (!patch_vtable_entry(
+                    *device,
+                    89,
+                    (void *)compatible_d3d9_set_fvf,
+                    (void **)&g_original_d3d9_set_fvf,
+                    "AMD/Intel SetFVF vertex-mode hook installed")) {
+                write_log(
+                    "failed to install the AMD/Intel SetFVF vertex-mode hook");
+            }
+        }
         if (g_d3d9_transform_trace_enabled) {
             patch_vtable_entry(
                 *device,
@@ -316,10 +530,6 @@ static BOOL install_d3d9_intercept_hook(void)
     FARPROC replacement_proc;
     direct3d_create9_function replacement = traced_direct3d_create9;
     unsigned int replacements = 0;
-
-    if (!g_d3d9_transform_trace_enabled && !xg2_texture_pack_is_enabled()) {
-        return TRUE;
-    }
 
     wrapper = GetModuleHandleA("dxwrapper.dll");
     d3d9 = GetModuleHandleA("d3d9.dll");
@@ -567,7 +777,7 @@ static BOOL install_pipeline_trace_hook(void)
     memcpy(thunk + 1, &displacement, sizeof(displacement));
     FlushInstructionCache(GetCurrentProcess(), thunk, sizeof(expected_thunk));
     VirtualProtect(thunk, sizeof(expected_thunk), old_protection, &ignored);
-    write_log("race synchronization queue hook installed; F10 toggles effect message cadence");
+    write_log("race synchronization queue hook installed; 60 Hz effect cadence active by default (F10 toggles)");
     return TRUE;
 }
 

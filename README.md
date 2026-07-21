@@ -34,6 +34,20 @@ DirectDraw/legacy Direct3D compatibility layer and an OpenXG2 32-bit shim for
 game-specific window, timing, widescreen, input, view-distance, and texture
 hooks.
 
+## Version 1.3.1
+
+- Adds AMD and Intel GPU compatibility handling for invalid legacy transformed
+  vertex depth and reciprocal-W values.
+- Enables DxWrapper's full `0..1` depth clamp and reciprocal-W repair before
+  converted Direct3D 9 draw calls reach the graphics driver.
+- Uses software vertex processing on AMD and Intel D3D9 devices so the full
+  legacy RAMP-style geometry follows the older transform path. It also enables
+  the 60 Hz effect cadence by default to keep plasma trails and weapons smooth.
+  NVIDIA devices keep the existing path unchanged.
+- Fixes screen-sized black polygons and missing geometry reported on affected
+  AMD and Intel systems. The full path was validated on an AMD Radeon RX 580
+  system with the Test F compatibility build.
+
 ## Version 1.3.0
 
 - Fixed the retail race worker running at roughly 72 Hz on modern PCs by

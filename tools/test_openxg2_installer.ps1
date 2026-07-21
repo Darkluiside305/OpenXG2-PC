@@ -78,6 +78,11 @@ if ($missing) {
     throw "Installed files are missing: $($missing -join ', ')"
 }
 
+$installedConfig = Get-Content -LiteralPath (Join-Path $game "dxwrapper.ini") -Raw
+if ($installedConfig -notmatch '(?m)^DdrawClampVertexZDepth\s*=\s*2\s*$') {
+    throw "Installed DxWrapper profile is missing the AMD/Intel vertex-depth compatibility fix"
+}
+
 $report = Join-Path $testRoot "installed-launcher-self-test.txt"
 $launcherTest = Start-Process `
     -FilePath (Join-Path $game "OpenXG2 Launcher.exe") `

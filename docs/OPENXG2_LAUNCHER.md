@@ -80,6 +80,20 @@ The choice is saved in `%LOCALAPPDATA%\OpenXG2\launcher.ini` as
 `TargetFps=30`, `TargetFps=60`, or `TargetFps=120` and is passed only to the launched game as
 `OPENXG2_FPS`.
 
+## AMD and Intel geometry compatibility
+
+The shipped DxWrapper profile uses `DdrawClampVertexZDepth = 2`. This repairs
+invalid reciprocal-W values and clamps transformed vertex depth to the Direct3D
+`0..1` range before submitting legacy geometry to Direct3D 9. The compatibility
+setting targets screen-sized black polygons and missing geometry seen on some
+AMD and Intel drivers while leaving the retail executable unchanged.
+
+The OpenXG2 shim also detects AMD (`0x1002`) and Intel (`0x8086`) adapters and
+forces D3D9 software vertex processing for the complete legacy RAMP-style
+render path. It enables the 60 Hz effect cadence by default when the
+presentation rate is 60 Hz. NVIDIA adapters keep the existing hardware path.
+Activation is recorded in `openxg2-window.log`.
+
 ## Resolution
 
 The **Resolution** selector controls the `-w` and `-h` arguments passed to the
